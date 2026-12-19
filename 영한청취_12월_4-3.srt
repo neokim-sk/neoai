@@ -1,0 +1,41 @@
+1
+00:00:00,400 --> 00:00:17,380
+When people think about the artificial intelligence industry, they tend to focus on advanced computer chips and powerful AI models.
+However, the rapid expansion of AI is also creating business opportunities in areas that receive relatively little public attention.
+
+2
+00:00:17,380 --> 00:00:33,900
+One of them is data center cooling.
+Samsung Electronics has agreed to acquire a company specializing in cooling technology for $14.5 billion.
+The acquisition reflects the growing importance of the physical infrastructure
+
+3
+00:00:33,900 --> 00:00:49,800
+needed to support artificial intelligence.
+Training and operating AI models requires enormous computing power.
+The equipment used in this process generates a significant amount of heat.
+Unless that heat is properly managed,
+
+4
+00:00:49,800 --> 00:01:06,680
+the performance of computer systems can decline, and expensive equipment may be damaged.
+Traditional cooling systems rely heavily on air conditioning.
+However, as computing equipment becomes more powerful, conventional methods may no longer be sufficient.
+
+5
+00:01:06,680 --> 00:01:23,240
+This is creating demand for more efficient cooling technologies, including systems that use liquids to remove heat.
+For technology companies, cooling is not merely a technical issue.
+More efficient cooling systems could help reduce electricity consumption
+
+6
+00:01:23,240 --> 00:01:39,420
+and lower the cost of operating data centers.
+They could also make it easier to expand computing capacity without placing as much additional pressure on energy supplies.
+Samsung's investment illustrates a broader shift
+
+7
+00:01:39,420 --> 00:01:55,900
+in the AI economy.
+The companies that benefit from the AI boom may not necessarily be those developing AI models themselves.
+Businesses that provide the infrastructure needed to operate those models could also become major beneficiaries.
