@@ -29,15 +29,17 @@
 맥미니에서 [Ollama](https://ollama.com)로 모델을 직접 돌릴 수 있습니다.
 ```bash
 brew install ollama && brew services start ollama   # 또는 ollama.com 에서 앱 설치
-ollama pull gemma3:12b
+ollama pull gemma3:27b
 ```
 `.env` 에서 `LLM_BACKEND=ollama` 로 바꾸고 `./setup_mac.sh` 다시 실행.
 
 | 맥미니 메모리 | 추천 모델 (`OLLAMA_MODEL`) |
 |---|---|
-| 16GB | `gemma3:12b` (기본) |
-| 24GB 이상 | `gemma3:27b` (한국어·채점 더 정확) |
+| 16GB | `gemma3:12b` |
+| 24GB 이상 | `gemma3:27b` (기본, 한국어·채점 더 정확) |
 | 8GB | `gemma3:4b` (채점 정확도 낮음) |
+
+**24GB 맥미니 + 27b 팁:** 모델이 약 17GB라 기본 GPU 메모리 한도에 빠듯합니다. 느리면 `sudo sysctl iogpu.wired_limit_mb=20480` 으로 한도를 올리거나(재부팅 시 초기화), `gemma3:12b` 로 바꾸세요. 크롬 등 무거운 앱을 같이 띄워두면 느려집니다.
 
 로컬 모델은 Claude보다 채점이 덜 정확하고 한국어 번역이 어색할 수 있어요. 카드 생성(번역)만 Claude로 하고 매일 채점은 로컬로 하는 식으로 바꿔 쓰는 것도 방법입니다 (`.env` 수정 후 재시작).
 

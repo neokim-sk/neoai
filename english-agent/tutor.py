@@ -8,7 +8,7 @@ import httpx
 # LLM_BACKEND=claude (기본) 또는 ollama (맥미니 로컬 모델, 무료/오프라인)
 BACKEND = os.getenv("LLM_BACKEND", "claude").lower()
 MODEL = os.getenv("CLAUDE_MODEL", "claude-opus-5-5")
-OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "gemma3:12b")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "gemma3:27b")
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
 CHUNK = 25 if BACKEND == "claude" else 8  # 로컬 모델은 작게 나눠야 정확함
 
@@ -37,7 +37,7 @@ async def _ask_ollama(system: str, user: str, schema: dict) -> dict:
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
                 "format": schema,
                 "stream": False,
-                "options": {"temperature": 0},
+                "options": {"temperature": 0, "num_ctx": 4096},
             })
         except httpx.ConnectError as ex:
             raise TutorError("Ollama가 실행 중이 아니에요. 맥미니에서 Ollama 앱을 켜세요.") from ex
