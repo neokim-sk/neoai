@@ -3,10 +3,19 @@ import json
 import os
 import re
 
-import anthropic
+import httpx
 
+# LLM_BACKEND=claude (기본) 또는 ollama (맥미니 로컬 모델, 무료/오프라인)
+BACKEND = os.getenv("LLM_BACKEND", "claude").lower()
 MODEL = os.getenv("CLAUDE_MODEL", "claude-opus-5-5")
-client = anthropic.AsyncAnthropic()
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "gemma3:12b")
+OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
+CHUNK = 25 if BACKEND == "claude" else 8  # 로컬 모델은 작게 나눠야 정확함
+
+client = None
+if BACKEND == "claude":
+    import anthropic
+    client = anthropic.AsyncAnthropic()
 
 
 class TutorError(Exception):
@@ -14,6 +23,33 @@ class TutorError(Exception):
 
 
 async def _ask_json(system: str, user: str, schema: dict, effort: str) -> dict:
+    if BACKEND == "ollama":
+        return await _ask_ollama(system, user, schema)
+    return await _ask_claude(system, user, schema, effort)
+
+
+async def _ask_ollama(system: str, user: str, schema: dict) -> dict:
+    """Ollama 로컬 모델. format 에 JSON 스키마를 줘서 구조화 출력을 강제."""
+    async with httpx.AsyncClient(timeout=600) as http:
+        try:
+            r = await http.post(f"{OLLAMA_URL}/api/chat", json={
+                "model": OLLAMA_MODEL,
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                "format": schema,
+                "stream": False,
+                "options": {"temperature": 0},
+            })
+        except httpx.ConnectError as ex:
+            raise TutorError("Ollama가 실행 중이 아니에요. 맥미니에서 Ollama 앱을 켜세요.") from ex
+    if r.status_code != 200:
+        raise TutorError(f"Ollama 오류: {r.text[:200]}")
+    try:
+        return json.loads(r.json()["message"]["content"])
+    except (json.JSONDecodeError, KeyError) as ex:
+        raise TutorError("로컬 모델 응답을 해석하지 못했어요. 다시 시도해 주세요.") from ex
+
+
+async def _ask_claude(system: str, user: str, schema: dict, effort: str) -> dict:
     """구조화 출력(JSON) 요청. 거절 시 서버측 fallback 모델로 자동 재시도."""
     resp = await client.beta.messages.create(
         model=MODEL,
@@ -90,8 +126,8 @@ CARD_SYSTEM = (
 
 async def make_cards(sentences: list[str]) -> list[dict]:
     out = []
-    for start in range(0, len(sentences), 25):  # 25문장씩 나눠 요청
-        chunk = sentences[start:start + 25]
+    for start in range(0, len(sentences), CHUNK):
+        chunk = sentences[start:start + CHUNK]
         numbered = "\n".join(f"{i}. {s}" for i, s in enumerate(chunk))
         data = await _ask_json(CARD_SYSTEM, numbered, CARD_SCHEMA, effort="medium")
         by_idx = {it["index"]: it for it in data["items"]}

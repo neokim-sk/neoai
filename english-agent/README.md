@@ -25,6 +25,22 @@
 수동 실행: `.venv/bin/python bot.py`
 중지: `launchctl bootout gui/$(id -u)/com.neoai.english-agent`
 
+## 로컬 AI 모델로 쓰기 (무료, 오프라인)
+맥미니에서 [Ollama](https://ollama.com)로 모델을 직접 돌릴 수 있습니다.
+```bash
+brew install ollama && brew services start ollama   # 또는 ollama.com 에서 앱 설치
+ollama pull gemma3:12b
+```
+`.env` 에서 `LLM_BACKEND=ollama` 로 바꾸고 `./setup_mac.sh` 다시 실행.
+
+| 맥미니 메모리 | 추천 모델 (`OLLAMA_MODEL`) |
+|---|---|
+| 16GB | `gemma3:12b` (기본) |
+| 24GB 이상 | `gemma3:27b` (한국어·채점 더 정확) |
+| 8GB | `gemma3:4b` (채점 정확도 낮음) |
+
+로컬 모델은 Claude보다 채점이 덜 정확하고 한국어 번역이 어색할 수 있어요. 카드 생성(번역)만 Claude로 하고 매일 채점은 로컬로 하는 식으로 바꿔 쓰는 것도 방법입니다 (`.env` 수정 후 재시작).
+
 ## 비용
 기본 모델 `claude-opus-5-5`. 채점 1회 약 1~2센트(15~30원) 정도 → 하루 30문장이면 대략 500원 안팎. SRT 1개 카드 생성은 수십 원. 더 아끼려면 `.env` 에 `CLAUDE_MODEL=claude-haiku-5-5`.
 
