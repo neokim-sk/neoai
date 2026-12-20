@@ -146,7 +146,7 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     box = store.record(card_id, answer, score)
     icon = "✅" if score >= 85 else "🟡" if score >= 60 else "❌"
     await update.message.reply_text(
-        f"{icon} <b>{score}점</b>  → 박스 {box}\n\n"
+        f"{icon} <b>{score}점</b>  → 박스 {box}  <i>({'Claude' if r['engine'] == 'claude' else '로컬'})</i>\n\n"
         f"🎯 {e(card['english'])}\n"
         + (f"✏️ {e(r['corrected'])}\n" if score < 100 else "")
         + f"\n{e(r['feedback'])}\n\n"

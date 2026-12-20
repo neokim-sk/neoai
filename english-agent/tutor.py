@@ -1,19 +1,25 @@
-"""Claude 호출: 문장 번역/핵심표현 추출, 영작 채점."""
+"""AI 호출: 문장 번역/핵심표현 추출(카드 생성), 영작 채점."""
 import json
 import os
 import re
 
 import httpx
 
-# LLM_BACKEND=claude (기본) 또는 ollama (맥미니 로컬 모델, 무료/오프라인)
-BACKEND = os.getenv("LLM_BACKEND", "claude").lower()
+# LLM_MODE
+#   hybrid (기본): 카드 생성=Claude, 채점=맥미니 로컬. 애매한 점수(60~84)나 로컬 오류일 때만 Claude 재채점
+#   claude: 전부 Claude      local: 전부 맥미니 로컬 (무료/오프라인)
+MODE = os.getenv("LLM_MODE", "hybrid").lower()
+CARD_ENGINE = "ollama" if MODE == "local" else "claude"
+GRADE_ENGINE = "claude" if MODE == "claude" else "ollama"
+GRAY_ZONE = range(60, 85)  # 로컬 모델이 가장 자주 틀리는 구간
+
 MODEL = os.getenv("CLAUDE_MODEL", "claude-opus-5-5")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "gemma3:27b")
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
-CHUNK = 25 if BACKEND == "claude" else 8  # 로컬 모델은 작게 나눠야 정확함
+CHUNK = 25 if CARD_ENGINE == "claude" else 8  # 로컬 모델은 작게 나눠야 정확함
 
 client = None
-if BACKEND == "claude":
+if MODE != "local":
     import anthropic
     client = anthropic.AsyncAnthropic()
 
@@ -22,8 +28,8 @@ class TutorError(Exception):
     pass
 
 
-async def _ask_json(system: str, user: str, schema: dict, effort: str) -> dict:
-    if BACKEND == "ollama":
+async def _ask_json(system: str, user: str, schema: dict, effort: str, engine: str) -> dict:
+    if engine == "ollama":
         return await _ask_ollama(system, user, schema)
     return await _ask_claude(system, user, schema, effort)
 
@@ -129,7 +135,7 @@ async def make_cards(sentences: list[str]) -> list[dict]:
     for start in range(0, len(sentences), CHUNK):
         chunk = sentences[start:start + CHUNK]
         numbered = "\n".join(f"{i}. {s}" for i, s in enumerate(chunk))
-        data = await _ask_json(CARD_SYSTEM, numbered, CARD_SCHEMA, effort="medium")
+        data = await _ask_json(CARD_SYSTEM, numbered, CARD_SCHEMA, effort="medium", engine=CARD_ENGINE)
         by_idx = {it["index"]: it for it in data["items"]}
         for i, s in enumerate(chunk):
             if i in by_idx:
@@ -169,8 +175,22 @@ async def grade(card, answer: str) -> dict:
         f"Key expression: {card['key_expression']}\n"
         f"Learner answer: {answer}"
     )
-    result = await _ask_json(GRADE_SYSTEM, user, GRADE_SCHEMA, effort="low")
+    result, engine = None, GRADE_ENGINE
+    if GRADE_ENGINE == "ollama":
+        try:
+            result = await _ask_json(GRADE_SYSTEM, user, GRADE_SCHEMA, "low", "ollama")
+        except TutorError:
+            if MODE != "hybrid":
+                raise
+        # hybrid: 로컬 실패 또는 애매한 점수면 Claude에게 다시 물어봄
+        if MODE == "hybrid" and (result is None or int(result["score"]) in GRAY_ZONE):
+            engine = "claude"
+            result = None
+    if result is None:
+        engine = "claude"
+        result = await _ask_json(GRADE_SYSTEM, user, GRADE_SCHEMA, "low", "claude")
     result["score"] = max(0, min(100, int(result["score"])))
+    result["engine"] = engine
     return result
 
 
