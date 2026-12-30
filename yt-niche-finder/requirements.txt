@@ -1,0 +1,4 @@
+kiwipiepy
+numpy
+opencv-python-headless
+dlib-bin
