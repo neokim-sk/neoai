@@ -328,7 +328,8 @@ def save(ranked, nv, nc, nq, a):
             row = [round(x, 3) if isinstance(x, float) else x for x in row]
             # 남이 쓴 제목이 엑셀 수식으로 실행되지 않게 한다
             w.writerow(["'" + x if isinstance(x, str) and x[:1] in "=+-@" else x for x in row])
-    faceless = [c for c in ranked if str(c.get("face", "미검사")) not in ("출연자 있음", "확인불가", "애매함")]
+    ok = ("얼굴 없음", "출연자 없음(자료화면 인물)") + (("미검사",) if a.no_face else ())
+    faceless = [c for c in ranked if c.setdefault("face", "미검사") in ok]
     L = [f"# 얼굴 없는 유튜브 주제 탐색 결과 ({time.strftime('%Y-%m-%d')})", "",
          f"검색어 {nq}개, 영상 {nv:,}개, 채널 {nc:,}개를 확인해 {len(ranked)}개가 기준을 통과했고, 아래는 출연자가 없는 채널입니다.", ""]
     for i, c in enumerate(faceless[:a.top], 1):

@@ -4,7 +4,7 @@
 
 ```bash
 pip install -r requirements.txt
-python3 niche_finder.py                 # 전체 실행
+python3 niche_finder.py                 # 전체 실행 (약 20분)
 python3 niche_finder.py --limit-seeds 6 --rounds 1   # 빠른 시험
 python3 niche_finder.py --max-subs 3000 --hit-views 50000
 python3 -m unittest
@@ -25,4 +25,5 @@ python3 -m unittest
 - 유튜브 공개 페이지를 읽으므로 화면 구조가 바뀌면 수정이 필요합니다. 요청이 제한되면(429) 멈춥니다.
 - 검색 결과는 잘된 영상에 치우칩니다. 실제 성공률은 더 낮을 수 있습니다.
 - 얼굴 판별은 자동 추정입니다. 손만 나오거나 가면을 쓴 출연자는 놓칠 수 있습니다.
+- 얼굴 판별은 점수 상위 `--face-top`개(기본 120)만 합니다. 나머지는 CSV에 비어 있거나 "미검사"로 나옵니다.
 - 수익은 알 수 없습니다.
