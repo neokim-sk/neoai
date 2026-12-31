@@ -22,16 +22,19 @@ class Blocked(RuntimeError):
     pass
 
 
-def fetch(url, ttl=86400, tries=3):
+def fetch(url, ttl=86400, tries=3, lang="ko", need=b""):
     CACHE.mkdir(exist_ok=True)
     f = CACHE / (hashlib.sha1(url.encode()).hexdigest() + ".gz")
     if f.exists() and time.time() - f.stat().st_mtime < ttl:
         return gzip.decompress(f.read_bytes())
     for i in range(tries):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "ko"})
+            req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": lang})
             with urllib.request.urlopen(req, timeout=20) as r:
                 body = r.read()
+            if need not in body:      # 가끔 데이터 없는 페이지가 온다. 저장하지 않고 다시 받는다.
+                time.sleep(1.5 * (i + 1))
+                continue
             tmp = f.with_suffix(f".{threading.get_ident()}")
             tmp.write_bytes(gzip.compress(body, 1))
             tmp.replace(f)
@@ -51,73 +54,101 @@ def fetch(url, ttl=86400, tries=3):
     return b""
 
 
-def page_data(url):
-    m = re.search(r"ytInitialData\s*=\s*(\{.+?\});</script>", fetch(url).decode("utf8", "replace"))
+def page_data(url, lang):
+    h = fetch(url, lang=lang, need=b"ytInitialData = ").decode("utf8", "replace")
+    i = h.find("ytInitialData = ")
     try:
-        return json.loads(m[1]) if m else {}
+        return json.JSONDecoder().raw_decode(h, i + 16)[0] if i >= 0 else {}
     except ValueError:
         return {}
 
 
 def walk(o, key):
-    if isinstance(o, dict):
-        for k, v in o.items():
-            if k == key:
-                yield v
-            yield from walk(v, key)
-    elif isinstance(o, list):
-        for v in o:
-            yield from walk(v, key)
+    """문서 순서대로 key의 값을 모두 꺼낸다(재귀 대신 스택: 큰 페이지에서 훨씬 빠르다)."""
+    stack = [(None, o)]
+    while stack:
+        k, v = stack.pop()
+        if k == key:
+            yield v
+        if isinstance(v, dict):
+            stack.extend(reversed(v.items()))
+        elif isinstance(v, list):
+            stack.extend((None, x) for x in reversed(v))
 
 
 def text(o):
     return "" if not o else o.get("simpleText") or "".join(r["text"] for r in o.get("runs", []))
 
 
-def number(s):
-    """'조회수 1.2만회' -> 12000"""
-    m = re.search(r"(\d[\d,.]*)\s*(천|만|억)?", s or "")
+UNITS = {"천": 1e3, "만": 1e4, "억": 1e8, "万": 1e4, "億": 1e8, "k": 1e3, "m": 1e6, "b": 1e9,
+         "thousand": 1e3, "million": 1e6, "billion": 1e9, "mil": 1e3, "millón": 1e6, "millones": 1e6}
+
+
+def number(s, lang="ko"):
+    """'조회수 1.2만회' -> 12000, '10,7 mil' -> 10700(es)"""
+    m = re.search(r"(\d[\d,.]*)\s*(천|만|억|万|億|thousand|million|billion|millones|millón|mil|[KMB])?(?![a-z])", s or "", re.I)
     if not m:
         return 0
-    return round(float(m[1].replace(",", "").rstrip(".")) * {"천": 1e3, "만": 1e4, "억": 1e8}.get(m[2], 1))
+    d, unit = m[1].rstrip(".,"), UNITS.get((m[2] or "").lower(), 1)
+    # 스페인어는 쉼표가 소수점, 마침표가 천 단위
+    d = d.replace(".", "").replace(",", ".") if lang == "es" else d.replace(",", "")
+    return round(float(d) * unit)
+
+
+AGE = [(r"(\d+)\s*(?:개월|か月|ヶ月|mo\b|mes|month)", 30), (r"(\d+)\s*(?:년|年|y|año)", 365),
+       (r"(\d+)\s*(?:주|週間|w|sem)", 7), (r"(\d+)\s*(?:시간|時間|h)", 1 / 24),
+       (r"(\d+)\s*(?:초|분|秒|分|s\b|m\b|sec|seg|min)", 0), (r"(\d+)\s*(?:일|日|d)", 1)]
 
 
 def age_days(s):
-    m = re.search(r"(\d+)\s*(초|분|시간|일|주|개월|년)", s or "")
-    if not m:
+    if not s or not re.search(r"전|前|ago|hace", s):
         return None
-    return int(m[1]) * {"초": 0, "분": 0, "시간": 1 / 24, "일": 1, "주": 7, "개월": 30, "년": 365}[m[2]]
+    return next((int(m[1]) * k for p, k in AGE if (m := re.search(p, s))), None)
+
+
+REGION = {"ko": "KR", "en": "US", "ja": "JP", "es": "MX"}
+LANG = "ko"   # main()에서 --lang으로 정한다
 
 
 def search(query):
     out = {}
     for sp in FILTERS.values():
-        url = "https://www.youtube.com/results?" + urllib.parse.urlencode({"search_query": query, "sp": sp})
-        for v in walk(page_data(url), "videoRenderer"):
+        url = "https://www.youtube.com/results?" + urllib.parse.urlencode(
+            {"search_query": query, "sp": sp, "hl": LANG, "gl": REGION[LANG]})
+        for v in walk(page_data(url, LANG), "videoRenderer"):
             owner = v.get("ownerText")
             path = next(walk(owner, "canonicalBaseUrl"), None) if owner else None
             if path:
                 out[v["videoId"]] = dict(id=v["videoId"], title=text(v["title"]), channel=text(owner),
-                                         path=path, views=number(text(v.get("viewCountText"))))
+                                         path=path, views=number(text(v.get("viewCountText")), LANG))
     return list(out.values())
 
 
+SUBS = {"ko": r"구독자 (.+?)명", "en": r"^(.+?) subscribers?", "ja": r"登録者数 (.+?)人", "es": r"^(.+?)(?: de)? suscriptor"}
+COUNT = {"ko": r"동영상 (.+?)개", "en": r"([\d.,]+\s*\w*) videos?$", "ja": r"([\d.,]+\s*[万億]?)\s*本の動画", "es": r"y (.+?) v[ií]deos?"}
+
+
 def channel(path):
-    d = page_data("https://www.youtube.com" + urllib.parse.quote(urllib.parse.unquote(path)) + "/videos")
-    head = json.dumps(d.get("header", {}), ensure_ascii=False)
-    subs = re.search(r"구독자 ([\d.,]+\s*[천만억]?)명", head)
-    count = re.search(r"동영상 ([\d.,]+\s*[천만]?)개", head)
+    d = page_data("https://www.youtube.com" + urllib.parse.quote(urllib.parse.unquote(path))
+                  + f"/videos?hl={LANG}&gl={REGION[LANG]}", LANG)
+    subs = count = 0
+    for lab in walk(d.get("header"), "accessibilityLabel"):
+        if isinstance(lab, str) and (m := re.search(SUBS[LANG], lab)):
+            subs = number(m[1], LANG)
+            c = re.search(COUNT[LANG], lab)
+            count = number(c[1], LANG) if c else 0
+            break
     vids = []
     for x in walk(d, "lockupViewModel"):
         m = x.get("metadata", {}).get("lockupMetadataViewModel", {})
-        parts = [a.get("content", "") for a in walk(m.get("metadata", {}), "text") if isinstance(a, dict)]
-        view = next((p for p in parts if re.search(r"조회수|^[\d.,]+\s*[천만억]?회?$", p)), None)
-        age = next((age_days(p) for p in parts if "전" in p and age_days(p) is not None), None)
-        if view and age is not None:
-            vids.append(dict(id=x.get("contentId"), title=m["title"]["content"], views=number(view), age=age))
+        parts = [a.get("content") or "" for a in walk(m.get("metadata", {}), "text") if isinstance(a, dict)]
+        # 마지막 두 칸이 조회수와 업로드 시점이다(공동 채널명이 앞에 붙을 수 있음)
+        if len(parts) >= 2 and re.search(r"\d", parts[-2]) and age_days(parts[-1]) is not None:
+            vids.append(dict(id=x.get("contentId"), title=m["title"]["content"],
+                             views=number(parts[-2], LANG), age=age_days(parts[-1])))
     meta = next(walk(d, "channelMetadataRenderer"), {})
     return dict(path=path, name=meta.get("title", ""), desc=meta.get("description", ""),
-                subs=number(subs[1]) if subs else 0, count=number(count[1]) if count else 0, videos=vids)
+                subs=subs, count=count, videos=vids)
 
 
 def pmap(fn, items, workers, label):
@@ -136,6 +167,13 @@ def pmap(fn, items, workers, label):
 
 
 # ---------- 채널 평가 ----------
+# 제목이 그 언어인지 판별하는 흔한 글자/기능어
+NATIVE = {"ko": "[가-힣]", "ja": "[ぁ-んァ-ヶ]",
+          "en": r"\b(the|of|to|and|in|is|was|why|how|what|that|this|you|with|for|a|they|it|your)\b",
+          "es": r"\b(el|la|los|las|de|del|que|qué|por|en|un|una|y|con|se|su|para|cómo|lo)\b"}
+NATIVE_MIN = {"ko": .8, "ja": .8, "en": .7, "es": .7}
+
+
 def evaluate(c, a):
     """기준: 구독자가 적고, 신생이고, 한 편이 아니라 '반복해서' 터졌는가."""
     # 올린 지 하루가 안 된 영상은 아직 평가할 수 없고, 120일이 넘은 영상은 현재 수요가 아니다.
@@ -154,9 +192,9 @@ def evaluate(c, a):
     # 윌슨 하한: 영상 4개 중 4개보다 20개 중 15개를 더 믿는다
     p, n, z = c["hit_rate"], len(v), 1.28
     c["wilson"] = (p + z*z/(2*n) - z*math.sqrt(p*(1-p)/n + z*z/(4*n*n))) / (1 + z*z/n)
-    hangul = sum(bool(re.search("[가-힣]", x["title"])) for x in v) / len(v)
+    native = sum(bool(re.search(NATIVE[LANG], x["title"], re.I)) for x in v) / len(v)
     c["ok"] = (c["subs"] <= a.max_subs and len(v) >= 5 and len(hits) >= 3 and p >= .2
-               and c["count"] <= a.max_videos and hangul >= .8)
+               and c["count"] <= a.max_videos and native >= NATIVE_MIN[LANG])
     return c
 
 
@@ -167,7 +205,25 @@ STOP = set("이유 진짜 사람 이야기 영상 실제 충격 비밀 진실 �
            "가지 이후 결국 사이 안 뒤 앞 때 곳 것 수 중 전 후 년 월 일 개 명 번 위 속 편 부 말 1위".split())
 
 
+STOP_X = {
+    "en": set("the and for with that this was were why how what who when where are you your they their from into not but has have had "
+              "his her its about than then out all just most ever never one real reason truth story part full episode video every more "
+              "actually explained documentary history happened world secret secrets hidden inside after before that's don't can't it's "
+              "people these those would could will did does over only first last every shocking because until years year".split()),
+    "es": set("los las del que qué por con una uno unos para cómo como más sin sus esta este esto eso esa son fue era hay pero muy "
+              "cuando donde nadie nunca todo todos toda verdad razón historia real mundo secreto secretos oculta años año entre "
+              "desde hasta sobre porque quién así ser cada parte capítulo completo video documental hizo tiene lo que está".split()),
+    "ja": set("理由 本当 解説 動画 世界 歴史 日本 最強 衝撃 真実 驚愕 話題 紹介 総集編 作業用 睡眠用 完全版 人生 現在 時代 最後 "
+              "ゆっくり ゆっくり解説 ランキング まとめ 物語 秘密 結果 実話 一番 海外 日本人".split())}
+
+
 def nouns(titles):
+    if LANG in ("en", "es"):
+        return [{w for w in re.findall(r"[a-záéíóúüñ][a-záéíóúüñ'’-]{2,}", re.sub(r"#\S+", " ", t.lower()))
+                 if w not in STOP_X[LANG]} for t in titles]
+    if LANG == "ja":   # 한자·가타카나 덩어리를 명사로 본다
+        return [{w for w in re.findall(r"[一-龥々]{2,}|[ァ-ヶー]{3,}", re.sub(r"#\S+", " ", t))
+                 if w not in STOP_X["ja"]} for t in titles]
     global _kiwi
     if _kiwi is None:
         from kiwipiepy import Kiwi
@@ -199,8 +255,8 @@ def keywords(c, df, total, k=3):
 # ---------- 경쟁도 ----------
 def competition(c, found, chans, a):
     """핵심어가 제목에 실제로 든 다른 채널만 세고, 작은 채널의 '평소' 성적을 본다."""
-    keys = c["keys"]
-    rel = {v["path"] for v, ns in found if any(k in v["title"] for k in keys) and v["path"] != c["path"]}
+    keys = [k.lower() for k in c["keys"]]
+    rel = {v["path"] for v, ns in found if any(k in v["title"].lower() for k in keys) and v["path"] != c["path"]}
     rel = [chans[p] for p in rel if p in chans and chans[p].get("n", 0) >= 3 and chans[p]["subs"]]
     small = [x for x in rel if x["subs"] <= a.max_subs]
     win = [x for x in small if x["median"] >= a.hit_views / 3]
@@ -330,7 +386,7 @@ def save(ranked, nv, nc, nq, a):
             w.writerow(["'" + x if isinstance(x, str) and x[:1] in "=+-@" else x for x in row])
     ok = ("얼굴 없음", "출연자 없음(자료화면 인물)") + (("미검사",) if a.no_face else ())
     faceless = [c for c in ranked if c.setdefault("face", "미검사") in ok]
-    L = [f"# 얼굴 없는 유튜브 주제 탐색 결과 ({time.strftime('%Y-%m-%d')})", "",
+    L = [f"# 얼굴 없는 유튜브 주제 탐색 결과 [{LANG}] ({time.strftime('%Y-%m-%d')})", "",
          f"검색어 {nq}개, 영상 {nv:,}개, 채널 {nc:,}개를 확인해 {len(ranked)}개가 기준을 통과했고, 아래는 출연자가 없는 채널입니다.", ""]
     for i, c in enumerate(faceless[:a.top], 1):
         L += [f"## {i}. {c['name']} (점수 {c['score']:.0f})", "",
@@ -346,8 +402,9 @@ def save(ranked, nv, nc, nq, a):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--seeds", default=str(HERE / "seeds.txt"))
-    p.add_argument("--out", default=str(HERE / "output"))
+    p.add_argument("--lang", choices=list(REGION), default="ko", help="시장: ko 한국, en 미국, ja 일본, es 멕시코")
+    p.add_argument("--seeds", help="기본값: seeds/<언어>.txt")
+    p.add_argument("--out", help="기본값: output/<언어>")
     p.add_argument("--max-subs", type=int, default=10000, help="작은 채널로 볼 구독자 상한")
     p.add_argument("--max-videos", type=int, default=100, help="채널 총 영상 수 상한(신생 채널 위주)")
     p.add_argument("--hit-views", type=int, default=30000, help="'터졌다'고 볼 조회수")
@@ -359,6 +416,10 @@ def main():
     p.add_argument("--limit-seeds", type=int, default=0, help="시험용: 앞의 N개만")
     p.add_argument("--no-face", action="store_true")
     a = p.parse_args()
+    global LANG
+    LANG = a.lang
+    a.seeds = a.seeds or str(HERE / "seeds" / f"{LANG}.txt")
+    a.out = a.out or str(HERE / "output" / LANG)
     try:
         run(a)
     except Blocked as e:

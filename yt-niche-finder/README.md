@@ -4,14 +4,15 @@
 
 ```bash
 pip install -r requirements.txt
-python3 niche_finder.py                 # 전체 실행 (약 20분)
+python3 niche_finder.py                 # 한국 시장
+python3 niche_finder.py --lang en       # 미국(영어). ja 일본, es 멕시코(스페인어)
 python3 niche_finder.py --limit-seeds 6 --rounds 1   # 빠른 시험
 python3 niche_finder.py --max-subs 3000 --hit-views 50000
 python3 -m unittest
 ```
 
-- 검색어는 `seeds.txt`에서 바꿉니다.
-- 결과: `output/report.md`(요약), `output/channels.csv`(전체, 엑셀용)
+- 검색어는 `seeds/<언어>.txt`에서 바꿉니다.
+- 결과: `output/<언어>/report.md`(요약), `output/<언어>/channels.csv`(전체, 엑셀용)
 
 ## 동작
 1. 시드로 이번 달 영상(3분 이상)을 검색
